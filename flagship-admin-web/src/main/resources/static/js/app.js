@@ -193,10 +193,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function loadApprovals() {
         try {
-            const resp = await apiFetch('/change-requests');
+            const resp = await apiFetch('/change-requests?status=PENDING');
             if (resp.ok) {
                 const data = await resp.json();
-                state.approvals = Array.isArray(data) ? data : (data.content || []);
+                const list = Array.isArray(data) ? data : (data.content || []);
+                state.approvals = list.filter(a => !a.status || a.status === 'PENDING');
             } else {
                 state.approvals = [];
             }
@@ -248,11 +249,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                 flagKey: exp.flagKey,
                                 metricName: exp.metricName,
                                 variations: varList,
-                                srmChiSquare: res.chiSquareStat || 0.0,
-                                srmPValue: res.srmPValue || 1.0,
+                                srmChiSquare: res.chiSquareStat ?? 0.0,
+                                srmPValue: res.srmPValue ?? 1.0,
                                 srmDetected: !!res.hasSrm,
-                                zScore: treatment?.zScore || 0.0,
-                                zTestPValue: treatment?.pValue || 1.0,
+                                zScore: treatment?.zScore ?? 0.0,
+                                zTestPValue: treatment?.pValue ?? 1.0,
                                 statisticallySignificant: !!treatment?.statisticallySignificant
                             });
                             continue;
@@ -871,7 +872,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         try {
-            const resp = await apiFetch(`/evaluate/${flagKey}`, {
+            const resp = await apiFetch(`/flags/${flagKey}/evaluate`, {
                 method: 'POST',
                 body: JSON.stringify({ userKey, attributes })
             });

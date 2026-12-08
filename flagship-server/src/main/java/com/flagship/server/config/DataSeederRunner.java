@@ -232,15 +232,15 @@ public class DataSeederRunner implements ApplicationRunner {
         staleFlag.setFullRolloutSince(now.minus(Duration.ofDays(22)));
         flagRepository.save(staleFlag);
 
-        // 4. Seed Audit History
-        saveAudit("checkout-v2", 1L, "alice@flagship.io", "Initial feature flag definition", "CREATE", now.minus(Duration.ofDays(3)));
-        saveAudit("checkout-v2", 2L, "alice@flagship.io", "Targeting 20% canary rollout", "UPDATE", now.minus(Duration.ofDays(1)));
-        saveAudit("checkout-v2", 3L, "alice@flagship.io", "Rollout incremented to 50%", "UPDATE", now.minus(Duration.ofHours(12)));
-        saveAudit("checkout-v2", 4L, "alice@flagship.io", "Evaluation context rules updated", "UPDATE", now.minus(Duration.ofHours(3)));
-        saveAudit("recommendation-engine-algo", 1L, "ml-team@flagship.io", "Model routing flag created", "CREATE", now.minus(Duration.ofDays(7)));
-        saveAudit("recommendation-engine-algo", 2L, "ml-team@flagship.io", "Neural network variation enabled", "UPDATE", now.minus(Duration.ofDays(2)));
-        saveAudit("payment-gateway-stripe", 6L, "ops-lead", "Stripe payment route active", "UPDATE", now.minus(Duration.ofHours(5)));
-        saveAudit("payment-gateway-stripe", 7L, "ops-lead", "Upstream gateway outage mitigation", "TRIGGER_KILL_SWITCH", now.minus(Duration.ofHours(2)));
+        // 4. Seed Audit History (with full FlagResponse JSON state so rollback works on any seeded version)
+        saveAudit(checkoutFlag, 1L, "alice@flagship.io", "Initial feature flag definition", "CREATE", now.minus(Duration.ofDays(3)));
+        saveAudit(checkoutFlag, 2L, "alice@flagship.io", "Targeting 20% canary rollout", "UPDATE", now.minus(Duration.ofDays(1)));
+        saveAudit(checkoutFlag, 3L, "alice@flagship.io", "Rollout incremented to 50%", "UPDATE", now.minus(Duration.ofHours(12)));
+        saveAudit(checkoutFlag, 4L, "alice@flagship.io", "Evaluation context rules updated", "UPDATE", now.minus(Duration.ofHours(3)));
+        saveAudit(recFlag, 1L, "ml-team@flagship.io", "Model routing flag created", "CREATE", now.minus(Duration.ofDays(7)));
+        saveAudit(recFlag, 2L, "ml-team@flagship.io", "Neural network variation enabled", "UPDATE", now.minus(Duration.ofDays(2)));
+        saveAudit(stripeFlag, 6L, "ops-lead", "Stripe payment route active", "UPDATE", now.minus(Duration.ofHours(5)));
+        saveAudit(stripeFlag, 7L, "ops-lead", "Upstream gateway outage mitigation", "TRIGGER_KILL_SWITCH", now.minus(Duration.ofHours(2)));
 
         // 5. Seed Two-Person Approval Request in production
         try {
@@ -312,17 +312,22 @@ public class DataSeederRunner implements ApplicationRunner {
         log.info("FlagShip platform seeded successfully: 4 flags, 2 segments, 1 experiment, 1 pending approval, audit history.");
     }
 
-    private void saveAudit(String flagKey, long version, String author, String reason, String action, Instant time) {
+    private void saveAudit(FlagEntity flag, long version, String author, String reason, String action, Instant time) {
         FlagChangeHistoryEntity history = new FlagChangeHistoryEntity();
         history.setProjectKey("default");
         history.setEnvKey("production");
         history.setEntityType("FLAG");
-        history.setEntityKey(flagKey);
+        history.setEntityKey(flag.getFlagKey());
         history.setVersion(version);
         history.setAuthor(author);
         history.setReason(reason);
         history.setAction(action);
-        history.setDiffSummary("Mutation on " + flagKey + ": " + reason);
+        history.setDiffSummary("Mutation on " + flag.getFlagKey() + ": " + reason);
+        try {
+            history.setAfterJson(objectMapper.writeValueAsString(jsonCodec.toFlagResponse("default", flag)));
+        } catch (Exception ex) {
+            log.warn("Could not serialize audit state for flag {}", flag.getFlagKey(), ex);
+        }
         history.setCreatedAt(time);
         historyRepository.save(history);
     }

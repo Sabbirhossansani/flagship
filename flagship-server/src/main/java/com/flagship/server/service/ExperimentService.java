@@ -141,10 +141,10 @@ public class ExperimentService {
             totalConversions += count;
         }
 
-        // 3. Expected weights for SRM test (from rollout or equal weights)
+        // 3. Expected weights for SRM test (from multi-variation rollout or equal weights)
         Map<String, Double> expectedWeights = new HashMap<>();
         List<WeightedVariation> weightedVariations = jsonCodec.readWeightedVariations(flag.getPercentageRolloutJson());
-        if (weightedVariations != null && !weightedVariations.isEmpty()) {
+        if (weightedVariations != null && weightedVariations.size() >= 2) {
             for (WeightedVariation wv : weightedVariations) {
                 expectedWeights.put(wv.variationKey(), (double) wv.weightBuckets());
             }
