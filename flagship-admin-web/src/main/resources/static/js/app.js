@@ -62,7 +62,8 @@ document.addEventListener('DOMContentLoaded', () => {
     async function detectServerUrl() {
         try {
             const resp = await fetch('/admin/api/config');
-            if (resp.ok) {
+            const contentType = resp.headers.get('content-type') || '';
+            if (resp.ok && contentType.includes('application/json')) {
                 const data = await resp.json();
                 if (data.serverUrl) {
                     state.serverUrl = data.serverUrl;
@@ -691,7 +692,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             } else {
                 const err = await resp.json().catch(() => ({}));
-                alert(`Failed to toggle kill switch: ${err.detail || resp.statusText}`);
+                alert(`Failed to toggle kill switch: ${err.detail || err.title || resp.statusText}`);
+                return;
             }
         } catch (e) {
             console.warn('Backend toggle failed, simulating', e);
@@ -718,7 +720,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             } else {
                 const err = await resp.json().catch(() => ({}));
-                alert(`Approval failed: ${err.detail || resp.statusText}`);
+                alert(`Approval failed: ${err.detail || err.title || resp.statusText}`);
+                return;
             }
         } catch (e) {
             console.warn('Backend approval failed, simulating', e);
@@ -740,6 +743,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (resp.ok) {
                 alert(`Request ${requestId} rejected.`);
                 await refreshDashboard();
+                return;
+            } else {
+                const err = await resp.json().catch(() => ({}));
+                alert(`Rejection failed: ${err.detail || err.title || resp.statusText}`);
                 return;
             }
         } catch (e) {
@@ -767,7 +774,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             } else {
                 const err = await resp.json().catch(() => ({}));
-                alert(`Rollback failed: ${err.detail || resp.statusText}`);
+                alert(`Rollback failed: ${err.detail || err.title || resp.statusText}`);
+                return;
             }
         } catch (e) {
             console.warn('Backend rollback failed, simulating', e);
@@ -780,6 +788,13 @@ document.addEventListener('DOMContentLoaded', () => {
         renderStaleFlags();
         alert(`Flag '${flagKey}' marked as deprecated/cleaned up.`);
     };
+
+    function extractApiError(err, statusText) {
+        if (err && err.errors && typeof err.errors === 'object') {
+            return Object.entries(err.errors).map(([k, v]) => `${k}: ${v}`).join('; ');
+        }
+        return (err && (err.detail || err.title)) || statusText || 'Request failed';
+    }
 
     async function handleCreateSegment() {
         const key = document.getElementById('newSegmentKey').value.trim();
@@ -808,12 +823,17 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             if (resp.ok) {
                 alert(`Segment '${key}' successfully created!`);
+                document.getElementById('newSegmentKey').value = '';
+                document.getElementById('newSegmentName').value = '';
+                document.getElementById('newSegmentDescription').value = '';
+                document.getElementById('newSegmentUsers').value = '';
                 createSegmentModal.classList.remove('open');
                 await refreshDashboard();
                 return;
             } else {
                 const err = await resp.json().catch(() => ({}));
-                alert(`Failed to create segment: ${err.detail || resp.statusText}`);
+                alert(`Failed to create segment: ${extractApiError(err, resp.statusText)}`);
+                return;
             }
         } catch (e) {
             console.warn('Backend segment creation failed, adding locally', e);
@@ -889,6 +909,36 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        let variations;
+        let defaultVariationKey;
+        let offVariationKey;
+        let rolloutVariationKey;
+
+        if (type === 'BOOLEAN') {
+            variations = [
+                { key: 'true', type: 'BOOLEAN', value: true },
+                { key: 'false', type: 'BOOLEAN', value: false }
+            ];
+            defaultVariationKey = (rolloutPercentage > 0 && rolloutPercentage < 100) ? 'false' : 'true';
+            offVariationKey = 'false';
+            rolloutVariationKey = 'true';
+        } else if (type === 'NUMBER') {
+            variations = [{ key: 'default', type: 'NUMBER', value: 1 }];
+            defaultVariationKey = 'default';
+            offVariationKey = 'default';
+            rolloutVariationKey = 'default';
+        } else if (type === 'JSON') {
+            variations = [{ key: 'default', type: 'JSON', value: { enabled: true } }];
+            defaultVariationKey = 'default';
+            offVariationKey = 'default';
+            rolloutVariationKey = 'default';
+        } else {
+            variations = [{ key: 'default', type: 'STRING', value: 'default' }];
+            defaultVariationKey = 'default';
+            offVariationKey = 'default';
+            rolloutVariationKey = 'default';
+        }
+
         const payload = {
             key,
             name: name || key,
@@ -896,12 +946,10 @@ document.addEventListener('DOMContentLoaded', () => {
             owner: owner || 'unassigned',
             enabled: true,
             rolloutPercentage,
-            variations: type === 'BOOLEAN' ? [
-                { key: 'true', type: 'BOOLEAN', value: true },
-                { key: 'false', type: 'BOOLEAN', value: false }
-            ] : [{ key: 'default', type, value: 'default' }],
-            defaultVariationKey: type === 'BOOLEAN' ? 'true' : 'default',
-            offVariationKey: type === 'BOOLEAN' ? 'false' : 'default'
+            rolloutVariationKey,
+            variations,
+            defaultVariationKey,
+            offVariationKey
         };
 
         try {
@@ -911,8 +959,16 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             if (resp.ok) {
                 alert(`Flag '${key}' successfully created!`);
+                document.getElementById('newFlagKey').value = '';
+                document.getElementById('newFlagName').value = '';
+                document.getElementById('newFlagOwner').value = '';
+                document.getElementById('newFlagRollout').value = '0';
                 createFlagModal.classList.remove('open');
                 await refreshDashboard();
+                return;
+            } else {
+                const err = await resp.json().catch(() => ({}));
+                alert(`Failed to create flag: ${extractApiError(err, resp.statusText)}`);
                 return;
             }
         } catch (e) {
